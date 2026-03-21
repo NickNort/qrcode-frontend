@@ -16,7 +16,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "qrcode - nickn.dev",
-  description: "Pretty QR Code Generator made by @kazylnn",
+  description: "Pretty QR Code Generator made by @nowxnick",
   icons: [],
 };
 
