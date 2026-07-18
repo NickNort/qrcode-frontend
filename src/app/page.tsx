@@ -20,6 +20,7 @@ export default function Home() {
   const [finderCenter, setFinderCenter] = useState("square");
   const [moduleShape, setModuleShape] = useState("square");
   const [loading, setLoading] = useState(false);
+  const [pngLoading, setPngLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [svgResult, setSvgResult] = useState<string | null>(null);
 
@@ -54,18 +55,94 @@ export default function Home() {
     }
   }
 
-  function handleDownload() {
-    if (!svgResult) return;
-    
-    const blob = new Blob([svgResult], { type: "image/svg+xml" });
+  function downloadBlob(blob: Blob, filename: string) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "qrcode.svg";
+    link.download = filename;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+  }
+
+  function handleSvgDownload() {
+    if (!svgResult) return;
+
+    const blob = new Blob([svgResult], { type: "image/svg+xml" });
+    downloadBlob(blob, "qrcode.svg");
+  }
+
+  async function handlePngDownload() {
+    if (!svgResult) return;
+
+    setPngLoading(true);
+    setError(null);
+
+    const svgBlob = new Blob([svgResult], { type: "image/svg+xml" });
+    const svgUrl = URL.createObjectURL(svgBlob);
+
+    try {
+      const svgDocument = new DOMParser().parseFromString(svgResult, "image/svg+xml");
+      if (svgDocument.querySelector("parsererror")) {
+        throw new Error("The generated QR code could not be converted to PNG");
+      }
+
+      const svgElement = svgDocument.documentElement;
+      const viewBox = svgElement
+        .getAttribute("viewBox")
+        ?.trim()
+        .split(/[\s,]+/)
+        .map(Number);
+      const viewBoxWidth = viewBox?.length === 4 ? viewBox[2] : undefined;
+      const viewBoxHeight = viewBox?.length === 4 ? viewBox[3] : undefined;
+      const widthAttribute = Number.parseFloat(svgElement.getAttribute("width") ?? "");
+      const heightAttribute = Number.parseFloat(svgElement.getAttribute("height") ?? "");
+
+      const image = new Image();
+      await new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve();
+        image.onerror = () => reject(new Error("The generated QR code could not be loaded"));
+        image.src = svgUrl;
+      });
+
+      const width = Math.round(
+        (Number.isFinite(widthAttribute) && widthAttribute > 0
+          ? widthAttribute
+          : viewBoxWidth) || image.naturalWidth || 1024
+      );
+      const height = Math.round(
+        (Number.isFinite(heightAttribute) && heightAttribute > 0
+          ? heightAttribute
+          : viewBoxHeight) || image.naturalHeight || width
+      );
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+
+      const context = canvas.getContext("2d");
+      if (!context) {
+        throw new Error("PNG export is not supported by this browser");
+      }
+
+      context.drawImage(image, 0, 0, width, height);
+      const pngBlob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((blob) => {
+          if (blob) {
+            resolve(blob);
+          } else {
+            reject(new Error("The PNG file could not be created"));
+          }
+        }, "image/png");
+      });
+
+      downloadBlob(pngBlob, "qrcode.png");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The PNG file could not be created");
+    } finally {
+      URL.revokeObjectURL(svgUrl);
+      setPngLoading(false);
+    }
   }
 
   const formCard = (
@@ -165,9 +242,12 @@ export default function Home() {
                   <div dangerouslySetInnerHTML={{ __html: svgResult }} />
                 </div>
               </CardContent>
-              <CardFooter className="mt-4">
-                <Button onClick={handleDownload} className="w-full">
+              <CardFooter className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <Button onClick={handleSvgDownload} className="w-full">
                   Download SVG
+                </Button>
+                <Button onClick={handlePngDownload} className="w-full" disabled={pngLoading}>
+                  {pngLoading ? "Creating PNG..." : "Download PNG"}
                 </Button>
               </CardFooter>
             </Card>
